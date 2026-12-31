@@ -1,0 +1,60 @@
+# Custom rules not covered by kube-prometheus-stack's built-in PrometheusRules.
+# Copied from notes/kubernetes/pca/src/prometheus/prometheus/alert.rules.yaml and
+# adapted to the ServiceMonitor job labels used by kube-prometheus-stack.
+groups:
+  - name: node-exporter
+    interval: 15s
+    rules:
+      - alert: NodeDown
+        expr: up{job="node-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Node {{ $labels.instance }} is down'
+          description: 'Prometheus has been unable to scrape node_exporter on {{ $labels.instance }} (job {{ $labels.job }}) for more than 2 minutes.'
+
+      - alert: NodeFilesystemReadonly
+        expr: |
+          node_filesystem_readonly{job="node-exporter",fstype!~"tmpfs|overlay|squashfs|vfat|fuse.*|iso9660",mountpoint!~"/run/.*|/snap/.*"} == 1
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: 'Filesystem on {{ $labels.instance }} is read-only'
+          description: 'Filesystem {{ $labels.mountpoint }} on {{ $labels.instance }} is mounted read-only.'
+
+  - name: prometheus
+    interval: 15s
+    rules:
+      - alert: PrometheusRuleGroupEvaluationSlow
+        expr: |
+          prometheus_rule_group_last_duration_seconds{job="prometheus-kube-prometheus-prometheus"}
+          >
+          prometheus_rule_group_interval_seconds{job="prometheus-kube-prometheus-prometheus"}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Prometheus rule group evaluation is slow'
+          description: 'Rule group {{ $labels.rule_group }} takes longer to evaluate ({{ $value | humanizeDuration }}) than its evaluation interval.'
+
+      - alert: PrometheusTSDBWALCorruptions
+        expr: |
+          increase(prometheus_tsdb_wal_corruptions_total{job="prometheus-kube-prometheus-prometheus"}[5m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Prometheus TSDB WAL is corrupted'
+          description: 'Prometheus has detected WAL corruption. Check the Prometheus logs and consider repairing the TSDB.'
+
+      - alert: PrometheusTooManyRestarts
+        expr: |
+          changes(process_start_time_seconds{job="prometheus-kube-prometheus-prometheus"}[15m]) > 2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: 'Prometheus has restarted more than twice in the last 15 minutes'
+          description: 'Prometheus has restarted {{ $value }} times in the last 15 minutes. Check for crashes or OOMKills.'

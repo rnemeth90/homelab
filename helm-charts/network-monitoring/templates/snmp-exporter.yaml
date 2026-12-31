@@ -1,0 +1,172 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: snmp-exporter
+  labels:
+    app.kubernetes.io/name: snmp-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snmp-exporter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: snmp-exporter
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: snmp-exporter
+          image: quay.io/prometheus/snmp-exporter:v0.31.0
+          args:
+            - --config.file=/etc/snmp_exporter/snmp.yml
+          ports:
+            - name: metrics
+              containerPort: 9116
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /
+              port: metrics
+          livenessProbe:
+            httpGet:
+              path: /
+              port: metrics
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: config
+              mountPath: /etc/snmp_exporter
+              readOnly: true
+      volumes:
+        - name: config
+          secret:
+            secretName: snmp-exporter-config
+            defaultMode: 0440
+            items:
+              - key: snmp.yml
+                path: snmp.yml
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: snmp-exporter
+  labels:
+    app.kubernetes.io/name: snmp-exporter
+spec:
+  selector:
+    app.kubernetes.io/name: snmp-exporter
+  ports:
+    - name: metrics
+      port: 9116
+      targetPort: metrics
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: snmp-targets
+  labels:
+    app.kubernetes.io/name: snmp-targets
+spec:
+  ports:
+    - name: snmp
+      port: 161
+      protocol: UDP
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: snmp-targets
+  labels:
+    app.kubernetes.io/name: snmp-targets
+subsets:
+  - addresses:
+      - ip: 192.168.86.1
+      - ip: 192.168.86.2
+      - ip: 192.168.86.3
+      - ip: 192.168.86.4
+      - ip: 192.168.86.7
+      - ip: 192.168.86.16
+    ports:
+      - name: snmp
+        port: 161
+        protocol: UDP
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: snmp-devices
+  labels:
+    app.kubernetes.io/name: network-monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snmp-targets
+  endpoints:
+    - port: snmp
+      path: /snmp
+      params:
+        auth:
+          - homelab_v2
+        module:
+          - if_mib
+      scrapeTimeout: 30s
+      relabelings:
+        - sourceLabels:
+            - __address__
+          targetLabel: __param_target
+        - sourceLabels:
+            - __param_target
+          targetLabel: instance
+        - targetLabel: __address__
+          replacement: snmp-exporter.network-monitoring.svc:9116
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: synology-snmp
+  labels:
+    app.kubernetes.io/name: network-monitoring
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: snmp-targets
+  endpoints:
+    - port: snmp
+      path: /snmp
+      params:
+        auth:
+          - homelab_v2
+        module:
+          - synology
+      scrapeTimeout: 30s
+      relabelings:
+        - sourceLabels:
+            - __address__
+          regex: 192\.168\.86\.16:161
+          action: keep
+        - sourceLabels:
+            - __address__
+          targetLabel: __param_target
+        - sourceLabels:
+            - __param_target
+          targetLabel: instance
+        - targetLabel: __address__
+          replacement: snmp-exporter.network-monitoring.svc:9116

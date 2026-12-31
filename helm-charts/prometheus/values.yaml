@@ -32,6 +32,11 @@ kube-prometheus-stack:
           hosts:
             - prometheus.geekyryan.com
     prometheusSpec:
+      # Matches the global scrape/evaluation interval from the standalone config.
+      # Scrape jobs themselves come from ServiceMonitors (node-exporter, Prometheus self, etc.)
+      # rather than the Docker Compose file_sd/static targets.
+      scrapeInterval: 15s
+      evaluationInterval: 15s
       # Pick up every ServiceMonitor/PodMonitor/PrometheusRule, not just ones labelled for this release.
       serviceMonitorSelectorNilUsesHelmValues: false
       podMonitorSelectorNilUsesHelmValues: false
@@ -54,6 +59,8 @@ kube-prometheus-stack:
         resolve_timeout: 5m
         smtp_smarthost: smtp-relay.smtp-relay.svc.cluster.local:587
         smtp_from: alertmanager@geekyryan.com
+        # Read the URL from the mounted alertmanager-slack Kubernetes Secret.
+        slack_api_url_file: /etc/alertmanager/secrets/alertmanager-slack/slack_api_url
         # Alertmanager-to-relay stays inside the cluster; the relay enforces TLS to SMTP2GO.
         smtp_require_tls: false
       inhibit_rules:
@@ -94,9 +101,14 @@ kube-prometheus-stack:
         - name: email
           email_configs:
             - to: ryan@geekyryan.com
+          slack_configs:
+            - channel: '#infra-alerts'
+              send_resolved: true
       templates:
         - '/etc/alertmanager/config/*.tmpl'
     alertmanagerSpec:
+      secrets:
+        - alertmanager-slack
       storage:
         volumeClaimTemplate:
           spec:
