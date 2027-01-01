@@ -1,0 +1,10 @@
+apiVersion: v2
+name: prometheus-pushgateway
+description: Wrapper chart for Prometheus Pushgateway
+type: application
+version: 0.1.0
+appVersion: "v1.11.4"
+dependencies:
+  - name: prometheus-pushgateway
+    version: 3.11.2
+    repository: https://prometheus-community.github.io/helm-charts

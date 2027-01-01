@@ -1,0 +1,16 @@
+prometheus-pushgateway:
+  # Keep pushed metrics across pod restarts.
+  persistentVolume:
+    enabled: true
+    storageClass: nfs-client
+    size: 1Gi
+  extraArgs:
+    - --persistence.file=/data/pushgateway.data
+    - --persistence.interval=5m
+
+  # Prometheus discovers this via its unrestricted ServiceMonitor selector.
+  serviceMonitor:
+    enabled: true
+    # Empty string places the ServiceMonitor in this release's namespace
+    # instead of the chart default ("monitoring").
+    namespace: ""
